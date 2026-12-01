@@ -805,6 +805,57 @@ header {
   white-space: normal;
 }
 
+.app-bug-dialog {
+  width: min(36rem, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+}
+.app-bug-dialog h2 {
+  margin-top: 0;
+}
+.app-bug-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.app-bug-dialog label:not([hidden]) {
+  display: block;
+  margin: 0 0 14px;
+}
+.app-bug-dialog input:not([type="checkbox"]),
+.app-bug-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  background: #18252f;
+  color: inherit;
+  border: 1px solid #607788;
+  border-radius: 4px;
+  padding: 8px;
+  font: inherit;
+}
+.app-bug-dialog textarea {
+  resize: vertical;
+  overflow: auto;
+}
+.app-bug-dialog textarea[readonly] {
+  font-family: monospace;
+}
+.app-bug-dialog p:empty {
+  display: block;
+  margin: 0;
+}
+.app-bug-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.app-bug-fallback {
+  margin-top: 14px;
+}
+
 .receipt-review-panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

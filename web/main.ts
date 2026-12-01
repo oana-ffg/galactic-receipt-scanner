@@ -1,4 +1,5 @@
 import { ScannerAudio } from "./audio";
+import { mountAppBugReport } from "./app-bug/dialog";
 import { clockNow } from "./delivery-timing";
 import QRCode from "qrcode";
 import { api } from "./api";
@@ -38,7 +39,7 @@ if (location.pathname === "/agent-access") {
 } else {
   app.classList.toggle("camera-page", isCamera);
   app.innerHTML = `
-    <header><div><h1>Galactic receipt scanner</h1><p>${isCamera ? "Phone camera" : "Private capture station"}</p></div><div class="counter" title="Current saved pictures; retakes count once"><strong id="count" aria-label="Saved count not loaded">—</strong><span>saved pics</span></div><a href="/review">Review receipts</a><a href="/issues">Private issues</a><a href="/agent-access">Agent access</a><div class="report-control"><button id="report-issue" class="secondary">Report issue</button><p id="report-error" class="error" role="alert" hidden></p></div><a href="/signout-with-chatgpt">Sign out</a></header>
+    <header><div><h1>Galactic receipt scanner</h1><p>${isCamera ? "Phone camera" : "Private capture station"}</p></div><div class="counter" title="Current saved pictures; retakes count once"><strong id="count" aria-label="Saved count not loaded">—</strong><span>saved pics</span></div><a href="/review">Review receipts</a><a href="/issues">Private issues</a><a href="/agent-access">Agent access</a><div class="report-control"><button id="report-issue" class="secondary">Report issue</button><p id="report-error" class="error" role="alert" hidden></p></div><button id="report-app-bug" class="secondary" aria-haspopup="dialog">Report App Bug (FireFun Games)</button><a href="/signout-with-chatgpt">Sign out</a></header>
     <section id="signal" class="signal red" role="status" aria-live="polite"><span id="light"></span><div><strong id="phase">${isCamera ? "ENABLE CAMERA" : "CONNECTING"}</strong><p id="status">${isCamera ? "Tap Enable camera below, then allow camera access." : "Connecting to your private scanner…"}</p></div></section>
     ${isCamera ? '<div class="camera-start"><button id="enable">Enable camera</button><p>Scanning starts automatically once the camera is ready.</p></div>' : ""}
     ${isCamera ? "" : '<p id="connection-warning" class="connection-warning" role="status"></p>'}
@@ -68,6 +69,7 @@ if (location.pathname === "/agent-access") {
       button.textContent = "Report issue";
     }
   };
+  mountAppBugReport(element("report-app-bug"), isCamera, () => lastState);
   if (isCamera) mountCamera();
   else mountDashboard();
 }

@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import worker, { authorize } from "./index";
 import { beforeAll, afterAll, expect, it, vi } from "vitest";
 import { runtime, origin, ownerHeaders } from "../scripts/test-runtime.mjs";
+import { ISSUE_INTAKE_ORIGIN } from "../web/app-bug/endpoint";
 let mf: Awaited<ReturnType<typeof runtime>>;
 beforeAll(async () => {
   mf = await runtime();
@@ -26,6 +27,33 @@ function request(
     },
   });
 }
+it("allows only the FireFun intake origin and only on the two signed-in scanner pages", async () => {
+  for (const path of [
+    "/",
+    "/camera",
+    "/issues",
+    "/review",
+    "/agent-access",
+    "/api/me",
+  ]) {
+    const response = await request(path);
+    expect(response.status, path).toBe(200);
+    const connect = response.headers
+      .get("content-security-policy")
+      ?.match(/(?:^|; )connect-src ([^;]+)/)?.[1];
+    expect(connect, path).toBe(
+      path === "/" || path === "/camera"
+        ? `'self' ${ISSUE_INTAKE_ORIGIN}`
+        : "'self'",
+    );
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+  }
+  const anonymous = await mf.dispatchFetch(origin + "/camera");
+  expect(anonymous.status).toBe(401);
+  expect(anonymous.headers.get("content-security-policy")).not.toContain(
+    ISSUE_INTAKE_ORIGIN,
+  );
+});
 it("rejects anonymous, other-user and cross-origin requests on all sensitive routes", async () => {
   for (const path of [
     "/",

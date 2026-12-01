@@ -37,6 +37,7 @@ import {
   retakeTarget,
   keepTarget,
 } from "../web/control-command";
+import { ISSUE_INTAKE_ORIGIN } from "../web/app-bug/endpoint";
 const APP_PAGES = new Set([
   "/",
   "/camera",
@@ -123,6 +124,7 @@ function secure(
   response: Response,
   imageWorker = false,
   cacheControl: string | null = null,
+  issueIntake = false,
 ): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", cacheControl ?? "private, no-store, max-age=0");
@@ -131,7 +133,7 @@ function secure(
   headers.set("X-Frame-Options", "DENY");
   headers.set(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'${issueIntake ? ` ${ISSUE_INTAKE_ORIGIN}` : ""}; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
   );
   // Emscripten's OpenCV bindings generate JS invokers. Permit this only in the
   // isolated image worker, which has no DOM and may connect only to this origin.
@@ -1251,6 +1253,7 @@ export default {
           path.startsWith("/api/")
             ? null
             : staticCacheControl(path, response.status),
+          response.ok && (path === "/" || path === "/camera"),
         ),
       );
     } catch (error) {
