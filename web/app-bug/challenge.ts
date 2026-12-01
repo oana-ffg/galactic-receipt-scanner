@@ -1,15 +1,16 @@
 export interface Challenge {
   token: string;
   difficulty: number;
-  expiresAt: number;
+  deadline: number;
 }
 
 export function solveChallenge(
-  { token, difficulty, expiresAt }: Challenge,
+  { token, difficulty, deadline }: Challenge,
   signal: AbortSignal,
 ): Promise<string | null> {
   signal.throwIfAborted();
-  if (expiresAt <= Date.now()) return Promise.resolve(null);
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return Promise.resolve(null);
   if (difficulty === 0) return Promise.resolve("0");
 
   return new Promise((resolve, reject) => {
@@ -17,7 +18,7 @@ export function solveChallenge(
     const timer = setTimeout(() => {
       cleanUp();
       resolve(null);
-    }, expiresAt - Date.now());
+    }, remaining);
     const abort = () => {
       cleanUp();
       reject(signal.reason);

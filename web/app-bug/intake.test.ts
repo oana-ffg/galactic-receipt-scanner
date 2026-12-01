@@ -19,12 +19,15 @@ const attempt = (): ReportAttempt => ({
     replyTo: "",
   }),
 });
-const challenge = (token = "test-token", expiresAt = now + 300_000) =>
-  Response.json({
-    token,
-    difficulty: 0,
-    expiresAt: new Date(expiresAt).toISOString(),
-  });
+const challenge = (
+  token = "test-token",
+  expiresAt = now + 300_000,
+  dateHeader?: string,
+) =>
+  Response.json(
+    { token, difficulty: 0, expiresAt: new Date(expiresAt).toISOString() },
+    { headers: dateHeader ? { Date: dateHeader } : undefined },
+  );
 const success = (status = 201, reportId = id) =>
   Response.json(
     { ok: true, reportId, ...(status === 200 && { duplicate: true }) },
@@ -91,14 +94,86 @@ it.each([200, 201])(
   },
 );
 
+it.each([new Date(now).toUTCString(), undefined, "invalid date"])(
+  "submits with the client clock six minutes fast and a Date header of %s",
+  async (dateHeader) => {
+    vi.setSystemTime(now + 360_000);
+    fetchMock
+      .mockResolvedValueOnce(challenge("skew", now + 300_000, dateHeader))
+      .mockResolvedValueOnce(success());
+    await new IssueIntake().submit(attempt(), signal());
+    expect(sentBodies()).toEqual([
+      expect.objectContaining({ challengeToken: "skew" }),
+    ]);
+  },
+);
+
+it.each([
+  [new Date(now).toUTCString(), 300_000],
+  [undefined, 270_000],
+] as const)(
+  "refreshes when the monotonic deadline passes with a Date header of %s",
+  async (dateHeader, expectedLifetime) => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    fetchMock
+      .mockResolvedValueOnce(challenge("slow", now + 600_000, dateHeader))
+      .mockResolvedValueOnce(challenge("fresh"))
+      .mockResolvedValueOnce(success());
+    solve.mockImplementationOnce(async ({ deadline }) => {
+      expect(deadline - performance.now()).toBe(expectedLifetime);
+      vi.advanceTimersByTime(expectedLifetime);
+      return "0";
+    });
+    await new IssueIntake().submit(attempt(), signal());
+    expect(sentBodies()).toEqual([
+      expect.objectContaining({ challengeToken: "fresh" }),
+    ]);
+  },
+);
+
+it("classifies request timeouts and releases the timer after each request", async () => {
+  vi.useFakeTimers();
+  fetchMock
+    .mockImplementationOnce(
+      async (_url, init) =>
+        new Promise((_, reject) => {
+          const requestSignal = init?.signal;
+          requestSignal?.addEventListener(
+            "abort",
+            () => reject(requestSignal.reason),
+            { once: true },
+          );
+        }),
+    )
+    .mockResolvedValueOnce(challenge())
+    .mockResolvedValueOnce(success());
+  const intake = new IssueIntake();
+  const result = expect(intake.submit(attempt(), signal())).rejects.toThrow(
+    /timed out while requesting a challenge/,
+  );
+  await vi.advanceTimersByTimeAsync(45_000);
+  await result;
+  expect(vi.getTimerCount()).toBe(0);
+  await intake.submit(attempt(), signal());
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("submits without the static AbortSignal helpers", async () => {
+  fetchMock.mockResolvedValueOnce(challenge()).mockResolvedValueOnce(success());
+  vi.stubGlobal("AbortSignal", {});
+  await new IssueIntake().submit(attempt(), signal());
+  expect(sentBodies()).toHaveLength(1);
+});
+
 it("refreshes an expired proof before POST and a rejected challenge once, keeping the ID", async () => {
   fetchMock
-    .mockResolvedValueOnce(challenge("expired", now - 1))
+    .mockResolvedValueOnce(
+      challenge("expired", now - 1, new Date(now).toUTCString()),
+    )
     .mockResolvedValueOnce(challenge("first"))
     .mockResolvedValueOnce(failure(400, "invalid_challenge"))
     .mockResolvedValueOnce(challenge("second"))
     .mockResolvedValueOnce(success());
-  solve.mockResolvedValueOnce(null);
   await new IssueIntake().submit(attempt(), signal());
   expect(sentBodies()).toEqual([
     expect.objectContaining({ reportId: id, challengeToken: "first" }),
@@ -165,7 +240,6 @@ it.each([
   [400, "invalid_json", /rejected the report format/],
   [413, "body_too_large", /too large/],
   [415, "unsupported_media_type", /did not accept the report format/],
-  [429, "duplicate_report", /identical report/],
 ] as const)(
   "reports HTTP %s %s without automatically resubmitting",
   async (status, code, message) => {
@@ -178,6 +252,24 @@ it.each([
     expect(fetchMock).toHaveBeenCalledTimes(2);
   },
 );
+
+it("blocks a duplicate draft permanently without setting a service-wide cooldown", async () => {
+  const intake = new IssueIntake();
+  const report = attempt();
+  fetchMock
+    .mockResolvedValueOnce(challenge())
+    .mockResolvedValueOnce(failure(429, "duplicate_report", "30"));
+  await expect(intake.submit(report, signal())).rejects.toThrow(
+    /identical report/,
+  );
+  expect(intake.retryAt).toBe(0);
+  expect(intake.restriction()).toBe("");
+  vi.setSystemTime(now + 60_000);
+  await expect(intake.submit(report, signal())).rejects.toThrow(
+    /separate report/,
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
 
 it("holds an ID conflict on the original attempt and permits an explicitly changed report", async () => {
   const intake = new IssueIntake();

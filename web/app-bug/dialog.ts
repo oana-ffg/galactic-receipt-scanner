@@ -24,7 +24,7 @@ export function mountAppBugReport(
   dialog.setAttribute("aria-describedby", "app-bug-description");
   dialog.innerHTML = `
     <h2 id="app-bug-title">Report App Bug (FireFun Games)</h2>
-    <p id="app-bug-description">Send a text report to FireFun Games. Screenshots and receipts are never attached. Leave private receipt or account details out of the report.</p>
+    <p id="app-bug-description">Send a text report to FireFun Games. Screenshots and receipts are never attached. Leave private receipt or account details out of the report. The app version and OS family are always sent, even with diagnostic logs off.</p>
     <form novalidate>
       <fieldset class="app-bug-fields">
         <label>Summary (optional)<input name="summary" maxlength="${SUMMARY_LIMIT}" autofocus></label>
@@ -45,8 +45,9 @@ export function mountAppBugReport(
         <div class="app-bug-actions">
           <button type="button" class="secondary app-bug-copy">Copy Report</button>
           <button type="button" class="secondary app-bug-copy-diagnostics" hidden>Copy diagnostics</button>
-          <a href="${GITHUB_ISSUES}" target="_blank" rel="noopener noreferrer">Open GitHub Issues</a>
+          <a href="${GITHUB_ISSUES}" target="_blank" rel="noopener noreferrer">Open Public GitHub Issues</a>
         </div>
+        <p>GitHub issues are public — never post receipts, financial details, or personal info.</p>
         <p class="app-bug-copy-status" role="status"></p>
         <label class="app-bug-manual-copy" hidden>Text to copy<textarea rows="5" readonly></textarea></label>
       </div>

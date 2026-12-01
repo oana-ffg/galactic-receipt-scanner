@@ -46,7 +46,7 @@ it.each(["abort", "expire"] as const)(
     );
     const controller = new AbortController();
     const work = solveChallenge(
-      { token: "test", difficulty: 24, expiresAt: Date.now() + 100 },
+      { token: "test", difficulty: 24, deadline: performance.now() + 100 },
       controller.signal,
     );
     expect(worker.postMessage).toHaveBeenCalledWith({

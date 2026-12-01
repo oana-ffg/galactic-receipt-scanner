@@ -28,6 +28,7 @@ export interface ReportAttempt {
   details: ReportDetails;
   firstPostAt?: number;
   conflict?: boolean;
+  duplicate?: boolean;
 }
 
 export function reportDetails(

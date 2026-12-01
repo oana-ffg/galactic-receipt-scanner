@@ -3,6 +3,9 @@ import { ISSUE_INTAKE_ORIGIN } from "./endpoint";
 import { serializeReport, validateReport, type ReportAttempt } from "./report";
 
 const RETRY_WINDOW_MS = 23 * 60 * 60 * 1000;
+const MAX_CHALLENGE_LIFETIME_MS = 300_000;
+const FALLBACK_CHALLENGE_LIFETIME_MS = 270_000;
+const REQUEST_TIMEOUT_MS = 45_000;
 
 interface IntakeBody {
   ok?: unknown;
@@ -15,6 +18,26 @@ interface IntakeBody {
   expiresAt?: unknown;
 }
 
+function abortableRequest(signal: AbortSignal) {
+  signal.throwIfAborted();
+  const controller = new AbortController();
+  const timeoutReason = new DOMException("Request timed out", "TimeoutError");
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(timeoutReason),
+    REQUEST_TIMEOUT_MS,
+  );
+  return {
+    signal: controller.signal,
+    timeoutReason,
+    dispose() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    },
+  };
+}
+
 async function request(
   path: "/v1/challenge" | "/v1/reports",
   signal: AbortSignal,
@@ -22,11 +45,11 @@ async function request(
 ) {
   const stage =
     body === undefined ? "requesting a challenge" : "submitting the report";
-  const deadline = AbortSignal.timeout(45_000);
-  const requestSignal = AbortSignal.any([signal, deadline]);
+  let aborter: ReturnType<typeof abortableRequest> | undefined;
   try {
+    aborter = abortableRequest(signal);
     const response = await fetch(ISSUE_INTAKE_ORIGIN + path, {
-      signal: requestSignal,
+      signal: aborter.signal,
       credentials: "omit",
       mode: "cors",
       cache: "no-store",
@@ -40,6 +63,7 @@ async function request(
             body,
           }),
     });
+    const receivedAt = performance.now();
     const content = await response.text();
     let data: IntakeBody | null = null;
     try {
@@ -50,14 +74,16 @@ async function request(
       // Gateways can send HTML or plain text. The status still carries their failure.
       if (!(error instanceof SyntaxError)) throw error;
     }
-    return { response, data };
+    return { response, data, receivedAt };
   } catch {
     signal.throwIfAborted();
     throw new Error(
-      deadline.aborted
+      aborter && aborter.signal.reason === aborter.timeoutReason
         ? `The support service timed out while ${stage}.`
         : `Could not reach the support service while ${stage}.`,
     );
+  } finally {
+    aborter?.dispose();
   }
 }
 
@@ -84,6 +110,8 @@ export class IssueIntake {
   retryAt = 0;
 
   restriction(report?: ReportAttempt): string {
+    if (report?.duplicate)
+      return "Edit the report to send a separate report or use the options below.";
     if (report?.conflict)
       return "This report ID belongs to an earlier attempt with different details. Edit the report to send a separate report or use the options below.";
     if (
@@ -106,7 +134,7 @@ export class IssueIntake {
       this.requireRetryAllowed(report);
       const challenge = await this.challenge(report, signal);
       const nonce = await solveChallenge(challenge, signal);
-      if (nonce === null || challenge.expiresAt <= Date.now()) {
+      if (nonce === null || challenge.deadline <= performance.now()) {
         if (refreshedExpired)
           throw new Error(
             "The challenge expired before the report could be sent. Try again.",
@@ -150,7 +178,10 @@ export class IssueIntake {
   }
 
   private async challenge(report: ReportAttempt, signal: AbortSignal) {
-    const { response, data } = await request("/v1/challenge", signal);
+    const { response, data, receivedAt } = await request(
+      "/v1/challenge",
+      signal,
+    );
     if (response.status !== 200) this.rejectResponse(response, data, report);
     const expiresAt =
       typeof data?.expiresAt === "string" ? Date.parse(data.expiresAt) : NaN;
@@ -166,7 +197,17 @@ export class IssueIntake {
       throw new Error(
         "The support service returned an invalid challenge. Try again.",
       );
-    return { token: data.token, difficulty: data.difficulty, expiresAt };
+    // Date is only available to cross-origin scripts when the service exposes it.
+    const dateHeader = response.headers.get("Date");
+    const serverTime = dateHeader === null ? NaN : Date.parse(dateHeader);
+    const lifetime = Number.isFinite(serverTime)
+      ? Math.min(MAX_CHALLENGE_LIFETIME_MS, Math.max(0, expiresAt - serverTime))
+      : FALLBACK_CHALLENGE_LIFETIME_MS;
+    return {
+      token: data.token,
+      difficulty: data.difficulty,
+      deadline: receivedAt + lifetime,
+    };
   }
 
   private rejectResponse(
@@ -205,7 +246,7 @@ export class IssueIntake {
         );
       case 429:
         if (data?.error === "duplicate_report") {
-          this.retryAt = retryAfter(response, data, 0);
+          report.duplicate = true;
           throw new Error(
             "An identical report was recently submitted or is still being delivered.",
           );

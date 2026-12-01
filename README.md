@@ -97,10 +97,15 @@ separately; the public repository is not a receipt backup.
 ## Documentation and development
 
 Use **Report App Bug (FireFun Games)** on the desktop scanner or phone camera to send
-a text report. Diagnostic logs are off by default. If you enable them, the form previews
-the app version, browser and OS, camera state, and recent error counts before sending.
-The form never attaches screenshots or receipt data. You can also use
-[GitHub Issues](https://github.com/oana-ffg/galactic-receipt-scanner/issues) to report a bug.
+a text report to FireFun Games. The app version and OS family are always sent.
+The form never attaches screenshots or receipt data. Diagnostic logs are off by
+default. Enabling them previews every diagnostic line, including build, browser,
+camera state, and recent error counts. Turning them off omits all diagnostic lines.
+Direct browser submission sends the standard CORS `Origin` header, which the intake
+Worker does not store or log.
+
+You can also use [public GitHub Issues](https://github.com/oana-ffg/galactic-receipt-scanner/issues)
+to report a bug. GitHub issues are public — never post receipts, financial details, or personal info.
 
 - [Setup and scanning guide](HOW_TO_SET_UP.md): deploy, scan, inspect and update your instance.
 - [Agent connections](PROCESSING_ACCESS.md): provision scoped access for processing or backups.
