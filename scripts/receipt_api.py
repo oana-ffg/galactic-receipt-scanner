@@ -21,6 +21,9 @@ SHA = re.compile(r"[0-9a-f]{64}\Z")
 LIMIT = 32 * 1024 * 1024
 AUTO_CROP = object()
 CREDENTIAL_PROVIDER_TIMEOUT = 30
+# Cloudflare in front of ChatGPT Sites rejects authenticated requests carrying
+# urllib's default "Python-urllib/3.x" agent (Error 1010), so identify explicitly.
+USER_AGENT = "Galactic-Receipt-Scanner-Client/1"
 # Credentials only: scanner tokens, bearer values and values of *token fields. IDs,
 # hashes and paths stay readable because diagnosing a failure depends on them.
 SECRETS = (
@@ -340,6 +343,7 @@ class ScannerClient:
             "Authorization": "Bearer " + self.processing_token,
             "Cache-Control": "no-store",
             "Content-Type": content_type,
+            "User-Agent": USER_AGENT,
         }
         if self.processing_session is not None:
             headers["X-Processing-Session"] = self.processing_session

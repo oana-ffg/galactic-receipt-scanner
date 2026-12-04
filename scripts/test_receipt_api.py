@@ -9,8 +9,9 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch, call
 from urllib.error import HTTPError, URLError
-from urllib.request import Request
-from receipt_api import ScannerClient, ScannerConnectionError, ScannerHTTPError, ClientError, OCRRequired, NoRedirect, credentials, failure_report, main, run_jev_completeness
+from urllib.request import BaseHandler, Request, build_opener
+from urllib.response import addinfourl
+from receipt_api import USER_AGENT, ScannerClient, ScannerConnectionError, ScannerHTTPError, ClientError, OCRRequired, NoRedirect, credentials, failure_report, main, run_jev_completeness
 
 
 class ClientTests(unittest.TestCase):
@@ -496,6 +497,24 @@ class ClientTests(unittest.TestCase):
         self.client.opener.open = Mock(side_effect=URLError("synthetic outage"))
         with self.assertRaises(ScannerConnectionError):
             self.client.request("/api/processing/claim", b"{}")
+
+    def test_request_identifies_with_explicit_user_agent(self):
+        sent = []
+
+        class Capture(BaseHandler):
+            handler_order = 100  # Answer locally after urllib applies its default headers.
+
+            def https_open(self, req):
+                sent.append(req)
+                response = addinfourl(io.BytesIO(b"{}"), {}, req.full_url, 200)
+                response.msg = "OK"
+                return response
+
+        self.client.opener = build_opener(NoRedirect(), Capture())
+        self.assertEqual(self.client.request("/api/issues"), b"{}")
+        agents = [value for name, value in sent[0].header_items() if name.lower() == "user-agent"]
+        self.assertEqual(agents, [USER_AGENT])
+        self.assertNotIn("Python-urllib", USER_AGENT)
 
     def test_read_retries_transient_server_error_without_replaying_writes(self):
         error = lambda code: HTTPError(self.client.origin + "/api/captures", code,
