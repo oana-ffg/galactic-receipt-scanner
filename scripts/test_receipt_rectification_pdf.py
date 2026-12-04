@@ -63,28 +63,28 @@ class RectifiedPdfTests(unittest.TestCase):
 
             import pymupdf
 
-            document = pymupdf.open(root / "rectified.pdf")
-            self.assertEqual(document.page_count, 3)
-            for index, page in enumerate(document):
-                with self.subTest(page=index + 1):
-                    text = page.get_text()
-                    self.assertIn(f"PAGE {index + 1}", text)
-                    self.assertIn("TOTAL 12.34", text)
-                    self.assertEqual(len(page.get_images()), 1)
-                    image_data = document.extract_image(page.get_images()[0][0])["image"]
-                    image = Image.open(io.BytesIO(image_data)).convert("RGB")
-                    self.assertLess(image.width, 200)
-                    self.assertLess(image.height, 200)
-                    # The output corners are paper white; the blue desk outside the
-                    # saved quadrilateral must never leak into the exported crop.
-                    for x, y in ((3, 3), (image.width - 4, 3),
-                                 (image.width - 4, image.height - 4), (3, image.height - 4)):
-                        pixel = image.getpixel((x, y))
-                        self.assertGreater(min(pixel), 175, (index, x, y, pixel))
-            self.assertEqual(
-                [f"PAGE {i} TOTAL 12.34" for i in range(1, 4)],
-                [" ".join(page.get_text().split()) for page in document],
-            )
+            with pymupdf.open(root / "rectified.pdf") as document:
+                self.assertEqual(document.page_count, 3)
+                for index, page in enumerate(document):
+                    with self.subTest(page=index + 1):
+                        text = page.get_text()
+                        self.assertIn(f"PAGE {index + 1}", text)
+                        self.assertIn("TOTAL 12.34", text)
+                        self.assertEqual(len(page.get_images()), 1)
+                        image_data = document.extract_image(page.get_images()[0][0])["image"]
+                        image = Image.open(io.BytesIO(image_data)).convert("RGB")
+                        self.assertLess(image.width, 200)
+                        self.assertLess(image.height, 200)
+                        # The output corners are paper white; the blue desk outside the
+                        # saved quadrilateral must never leak into the exported crop.
+                        for x, y in ((3, 3), (image.width - 4, 3),
+                                     (image.width - 4, image.height - 4), (3, image.height - 4)):
+                            pixel = image.getpixel((x, y))
+                            self.assertGreater(min(pixel), 175, (index, x, y, pixel))
+                self.assertEqual(
+                    [f"PAGE {i} TOTAL 12.34" for i in range(1, 4)],
+                    [" ".join(page.get_text().split()) for page in document],
+                )
 
 
 if __name__ == "__main__":

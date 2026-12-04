@@ -833,7 +833,10 @@ def main():
             query["before"] = args.before
         result = client.get("/api/captures?" + urlencode(query))
     elif args.command == "prepare":
-        result = client.prepare(args.capture_id)
+        # Stop the resident worker before reporting success: a failed shutdown must
+        # fail the command, and an atexit hook cannot change the exit status.
+        with client.ocr_backend:
+            result = client.prepare(args.capture_id)
     elif args.command == "pdf":
         result = client.pdf(args.document_id, allow_inference=False)
     elif args.command == "original":
@@ -868,10 +871,23 @@ def main():
         sys.exit(1)
 
 
-if __name__ == "__main__":
+def run_cli():
+    """Run the command, reporting expected failures without private input."""
     try:
         main()
     except (ClientError, OSError, ValueError, TypeError, subprocess.TimeoutExpired) as error:
         # Parser/OS messages can contain private input; keep these generic.
         print(str(error) if isinstance(error, ClientError) else "Cannot read valid private configuration/input; check paths and credential storage.", file=sys.stderr)
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    # Sibling modules such as receipt_ppocr import this file as `receipt_api`. Their
+    # ClientError must be the one run_cli() handles, not a duplicate class that would
+    # escape as a raw traceback. Run an already imported module, or register this one
+    # under that name: importing it here fails when scripts/ is not on sys.path.
+    if "receipt_api" in sys.modules:
+        sys.modules["receipt_api"].run_cli()
+    else:
+        sys.modules["receipt_api"] = sys.modules[__name__]
+        run_cli()

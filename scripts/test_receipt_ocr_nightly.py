@@ -7,7 +7,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from contextlib import redirect_stdout
 
 from receipt_api import ClientError, OCRRequired, ScannerClient, ScannerConnectionError, ScannerHTTPError
@@ -26,6 +26,46 @@ def result():
 
 
 class NightlyTests(unittest.TestCase):
+    def test_main_closes_model_before_jev_and_on_interruption(self):
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted):
+                client = Mock(origin='https://synthetic.example')
+                client.get.return_value = {'capabilities': ['save_ocr_artifacts', 'jev_classification']}
+                backend = client.ocr_backend = MagicMock()
+
+                def finish(_client):
+                    backend.__exit__.assert_called_once_with(None, None, None)
+                    return dict(complete=True)
+
+                with patch.object(nightly, 'REPO', self.root), patch.object(nightly.os, 'chdir'), \
+                        patch.object(nightly, 'discover', return_value=('config', 'profile')), \
+                        patch.object(nightly, 'credentials', return_value={}), \
+                        patch.object(nightly, 'ScannerClient', return_value=client), \
+                        patch.object(nightly, 'ensure_profile', return_value='profile'), \
+                        patch.object(nightly, 'inventory', return_value=[]), \
+                        patch.object(nightly, 'current_page_layouts', return_value={}), \
+                        patch.object(nightly, 'drain', side_effect=KeyboardInterrupt if interrupted else None,
+                            return_value=dict(complete=True)), \
+                        patch.object(nightly, 'finish_jev', side_effect=finish) as jev, \
+                        patch('sys.argv', ['receipt_ocr_nightly.py']), redirect_stdout(io.StringIO()):
+                    if interrupted:
+                        with self.assertRaises(KeyboardInterrupt):
+                            nightly.main()
+                        jev.assert_not_called()
+                    else:
+                        self.assertEqual(nightly.main(), 0)
+                backend.__enter__.assert_called_once()
+                backend.__exit__.assert_called_once()
+                # An interrupted run reaches the backend as an abort, so it keeps diagnostics.
+                self.assertIs(backend.__exit__.call_args.args[0], KeyboardInterrupt if interrupted else None)
+
+    def test_ocr_failure_reports_secondary_cleanup_notes(self):
+        error = ClientError('Prepared PP OCR timed out.')
+        error.add_note('Stopping the PP OCR worker also failed: synthetic cleanup failure')
+        report = nightly.ocr_failure(error, self.root, 'synthetic')
+        self.assertIn('timed out', report['error'])
+        self.assertIn('synthetic cleanup failure', report['error'])
+
     def test_finish_jev_runs_completeness_after_successful_backfill(self):
         with patch.object(nightly, 'run_jev_backfill', return_value=dict(complete=True, remaining=0)) as backfill, \
                 patch.object(nightly, 'run_jev_completeness', return_value=dict(
@@ -279,6 +319,8 @@ class NightlyTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.state = {'origin': 'https://synthetic.example', 'completed': {}}
         self.client = Mock()
+        # main() owns the OCR backend through its context-manager protocol.
+        self.client.ocr_backend = MagicMock()
         self.client.prepare.return_value = result()
         self.client.saved_ocr.side_effect = OCRRequired('https://synthetic.example',
             dict(capture_id='one', sha256='a' * 64, crop=None, rotation=0))

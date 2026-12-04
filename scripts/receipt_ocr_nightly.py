@@ -136,6 +136,14 @@ class CachedBackend:
         self.backend, self.directory = backend, directory
         artifact_directory(directory)
 
+    def __enter__(self):
+        self.backend.__enter__()
+        return self
+
+    def __exit__(self, *exception):
+        """Delegate so an interrupted run keeps the worker's diagnostics."""
+        return self.backend.__exit__(*exception)
+
     def run(self, manifest, output):
         source = json.loads(Path(manifest).read_text(encoding='utf-8'))
         source_pixels = source.get('sourcePixels')
@@ -226,7 +234,9 @@ def finish_jev(client):
 def ocr_failure(error, root, label):
     """Report an OCR failure's actual cause; unexpected errors also keep their traceback."""
     if isinstance(error, ClientError):
-        return dict(error=diagnostic_text(str(error)), error_type=type(error).__name__)
+        # Notes record secondary failures, such as an OCR worker that also failed to stop.
+        message = ' '.join([str(error), *getattr(error, '__notes__', ())])
+        return dict(error=diagnostic_text(message), error_type=type(error).__name__)
     return failure_report(error, root / 'diagnostics', label)
 
 
@@ -366,16 +376,17 @@ def main():
         selected = candidates[:args.limit] if args.limit else candidates
         # Save the immutable snapshot before starting; an interrupted run remains diagnosable.
         write_new_file(root / ('inventory-' + os.urandom(6).hex() + '.json'), json.dumps(captures).encode())
-        result = drain(client, selected, root, state, layouts=layouts)
-        if requirement:
-            result['required_ocr'] = dict(verified=False, capture_id=requirement['capture_id'])
-            if not result.get('blocked'):
-                try:
-                    result['required_ocr'] = prepare_requirement(client, requirement, root)
-                except (ClientError, OSError, ValueError, subprocess.SubprocessError) as error:
-                    result['required_ocr'].update(ocr_failure(error, root, 'required-ocr'))
-            if not result['required_ocr']['verified']:
-                result['complete'] = False
+        with client.ocr_backend:
+            result = drain(client, selected, root, state, layouts=layouts)
+            if requirement:
+                result['required_ocr'] = dict(verified=False, capture_id=requirement['capture_id'])
+                if not result.get('blocked'):
+                    try:
+                        result['required_ocr'] = prepare_requirement(client, requirement, root)
+                    except (ClientError, OSError, ValueError, subprocess.SubprocessError) as error:
+                        result['required_ocr'].update(ocr_failure(error, root, 'required-ocr'))
+                if not result['required_ocr']['verified']:
+                    result['complete'] = False
         result.update(summary)
         result['limited'] = args.limit is not None and len(selected) < len(candidates)
         if result['limited']:

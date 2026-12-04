@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from receipt_api import matches_prepared_ocr
@@ -22,6 +23,7 @@ class PPTests(unittest.TestCase):
         profile = Path(os.environ['RECEIPT_PP_SMOKE_PROFILE']).resolve()
         settings = json.loads(profile.read_text(encoding='utf-8'))['ppocr']
         backend = PPBackend(profile, settings)
+        self.addCleanup(backend.close)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / 'receipt.png'
@@ -53,8 +55,49 @@ class PPTests(unittest.TestCase):
                           geometry=layout['rectification'])
             manifest, output = root / 'source.json', root / 'ocr.json'
             manifest.write_text(json.dumps(source))
+            started = time.monotonic()
             backend.run(manifest, output)
+            cold_seconds = time.monotonic() - started
+            process = backend.process
+            # Vary content and dimensions between repeats to detect engine carry-over.
+            second_path = root / 'second.png'
+            second_image = Image.new('RGB', (800, 400), 'white')
+            second_draw = ImageDraw.Draw(second_image)
+            second_draw.text((25, 30), 'SECOND SYNTHETIC SHOP', font=font, fill='black')
+            second_draw.text((25, 100), 'TOTAL DKK 98.76', font=font, fill='black')
+            second_image.save(second_path)
+            second_source = dict(path=str(second_path), capture_id='synthetic-second',
+                sha256=hashlib.sha256(second_path.read_bytes()).hexdigest(),
+                sourcePixels=[800, 400], crop=[0, 0, 800, 400], rotation=0)
+            second_manifest, second_output = root / 'second-source.json', root / 'second.json'
+            second_manifest.write_text(json.dumps(second_source))
+            backend.run(second_manifest, second_output)
+            second_value = json.loads(second_output.read_text(encoding='utf-8'))
+            self.assertIn('98.76', second_value['text'])
+            self.assertNotIn('12.34', second_value['text'])
+            self.assertEqual(second_value['source']['sha256'], second_source['sha256'])
+            self.assertEqual(second_value['source']['pixels'], [800, 400])
+            warm_output = root / 'warm.json'
+            started = time.monotonic()
+            backend.run(manifest, warm_output)
+            warm_seconds = time.monotonic() - started
+            self.assertIs(backend.process, process)
+            one_shot_output = root / 'one-shot.json'
+            started = time.monotonic()
+            one_shot = subprocess.run(
+                [str(backend.python), '-X', 'utf8', '-B', '-I', backend.script,
+                 '--profile', str(profile), '--source', str(manifest), '--output', str(one_shot_output)],
+                capture_output=True, timeout=backend.timeout,
+            )
+            one_shot_seconds = time.monotonic() - started
+            self.assertEqual(one_shot.returncode, 0, 'One-shot synthetic inference failed.')
             value = json.loads(output.read_text(encoding='utf-8'))
+            for other_output in (warm_output, one_shot_output):
+                other = json.loads(other_output.read_text(encoding='utf-8'))
+                for key in ('source', 'text', 'lines', 'confidence', 'uncertainties'):
+                    self.assertEqual(value[key], other[key])
+                for key in ('engine', 'models', 'device', 'paddleVersion', 'paddleocrVersion'):
+                    self.assertEqual(value['provenance'][key], other['provenance'][key])
             self.assertIn('SYNTHETIC', value['text'])
             self.assertIn('12.34', value['text'])
             self.assertEqual(value['source']['sha256'], source['sha256'])
@@ -63,6 +106,11 @@ class PPTests(unittest.TestCase):
             self.assertEqual(value['source']['rectification'], source['geometry'])
             self.assertEqual(value['source']['pixels'], source['geometry']['outputPixels'])
             self.assertEqual(value['source']['sourcePixels'], source['sourcePixels'])
+            backend.close()
+            self.assertEqual(process.poll(), 0)
+            print(json.dumps(dict(event='synthetic_pp_benchmark', device=settings['device'],
+                cold_seconds=round(cold_seconds, 3), warm_seconds=round(warm_seconds, 3),
+                one_shot_seconds=round(one_shot_seconds, 3))), flush=True)
 
     @unittest.skipUnless(importlib.util.find_spec('pymupdf'), 'Prepared PDF test runtime is required')
     def test_invisible_unicode_text_stays_in_rectified_canvas_for_every_rotation(self):
