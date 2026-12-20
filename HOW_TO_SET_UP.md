@@ -102,7 +102,10 @@ headers is not authentication. The exact-origin check is defense in depth, not a
 
 For optional direct Codex/Work processing without browser retrieval, follow
 [PROCESSING_ACCESS.md](PROCESSING_ACCESS.md) and the
-[receipt data access skill](.agents/skills/receipt-data-access/SKILL.md).
+[receipt data access skill](agent-skills/skills/receipt-data-access/SKILL.md).
+If you use Ratatoskr, run `ratatoskr project add "$PWD"` at the repository root,
+review `ratatoskr plan` and run `ratatoskr apply`. Otherwise use the tracked
+skill files directly.
 This is separate from capture setup; it does not require reloading an active camera.
 
 Open the private Site on the Mac. Scan its QR code with the phone, sign in using the
@@ -157,7 +160,7 @@ Use **Review receipts** (`/review`) after capture to inspect originals, identify
 and vendors, group non-adjacent pages, mark duplicates, check invoice totals and generate
 named multi-page PDFs. Unknown readings remain in review; failed processing and inconsistent
 totals are broken. Every decision has revision history. Give Work/Codex the project
-[receipt-processing skill](.agents/skills/receipt-processing/SKILL.md) to process a batch.
+[receipt-processing skill](agent-skills/skills/receipt-processing/SKILL.md) to process a batch.
 PP-OCR runs on the separately configured OCR host (normally the GPU worker). The hosted
 backend uses the owner's private TypeSafe key for Jev page/document classification and
 grouping before Luna can claim a receipt. Luna consumes saved PP artifacts and never

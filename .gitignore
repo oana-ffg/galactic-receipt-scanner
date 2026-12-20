@@ -24,3 +24,9 @@ public/vendor/
 
 .dev.vars
 .dev.vars.*
+
+# Ratatoskr generates the local project skills.
+/.agents/skills/receipt-processing/
+/.agents/skills/receipt-ocr-nightly/
+/.agents/skills/receipt-verification/
+/.agents/skills/receipt-data-access/

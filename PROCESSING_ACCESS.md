@@ -24,7 +24,7 @@ credential alone does not authorize scanner data access.
 
 ## Connect a processing host
 
-1. Use the [data-access skill](.agents/skills/receipt-data-access/SKILL.md). The Node helper
+1. Use the [data-access skill](agent-skills/skills/receipt-data-access/SKILL.md). The Node helper
    creates a host-local RSA key pair and a public request bound to the Site and purpose.
 2. Terra uses `create_processing_connection` on `/agent-access`. The owner can instead
    upload the request file on that page and download its encrypted response. Both paths

@@ -50,7 +50,7 @@ away from the capture/save path.
 
 Connect your Work/Codex session to your private instance using the
 [agent connection guide](PROCESSING_ACCESS.md), then give it the
-[receipt-processing skill](.agents/skills/receipt-processing/SKILL.md) and ask it to process
+[receipt-processing skill](agent-skills/skills/receipt-processing/SKILL.md) and ask it to process
 saved receipts.
 
 The downstream workflow can read printed content, flag handwriting, group pages into

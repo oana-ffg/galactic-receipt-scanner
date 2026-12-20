@@ -2,13 +2,16 @@
 
 ## Project skills
 
+Use the installed project skills by name where available. For a checkout without
+Ratatoskr, follow the linked sources directly. Edit only `agent-skills/skills/`.
+
 For saved-batch processing, grouping, deduplication, handwriting, invoice checks and
-human review, read [.agents/skills/receipt-processing/SKILL.md](.agents/skills/receipt-processing/SKILL.md).
+human review, read [agent-skills/skills/receipt-processing/SKILL.md](agent-skills/skills/receipt-processing/SKILL.md).
 It applies to both Codex and ChatGPT Work; the authenticated `/review` page exposes the
 document tools. Processing never runs in the camera capture loop.
 
 For unattended nightly OCR and OCR backlog recovery, read
-[.agents/skills/receipt-ocr-nightly/SKILL.md](.agents/skills/receipt-ocr-nightly/SKILL.md).
+[agent-skills/skills/receipt-ocr-nightly/SKILL.md](agent-skills/skills/receipt-ocr-nightly/SKILL.md).
 The Codex automation prompt must be exactly `/receipt-ocr-nightly`, with no additional
 inline instructions. The tracked skill and repository scripts are the reviewed source of
 truth for its behavior; do not duplicate operational policy in the scheduled task.
@@ -204,7 +207,7 @@ in progress while you work. This is not a disposable development instance.**
 ## Accessing saved originals from Work/Codex
 
 **Prefer the configured processing API client for agent retrieval.** Read
-[receipt-data-access](.agents/skills/receipt-data-access/SKILL.md). Its scoped machine
+[receipt-data-access](agent-skills/skills/receipt-data-access/SKILL.md). Its scoped machine
 credential is explicitly authorized for receipt reads and processing writes; keep the
 Site owner-private. If direct access is not configured, use the owner's authenticated
 browser session to retrieve the actual image bytes as described below.

@@ -1,7 +1,7 @@
 # Processing a saved batch
 
 For document grouping, deduplication, named multi-page PDFs, handwriting and invoice
-checks, use the project [receipt-processing skill](.agents/skills/receipt-processing/SKILL.md).
+checks, use the project [receipt-processing skill](agent-skills/skills/receipt-processing/SKILL.md).
 The owner-only **Review receipts** tab at `/review` shows Ready, Needs review, Broken and
 Duplicate records, with source images, editable decisions and history. The instructions
 below describe the underlying capture/OCR artifacts; document processing adds a separate
