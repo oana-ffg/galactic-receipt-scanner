@@ -12,7 +12,7 @@ from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import Mock, patch, call
 from urllib.error import HTTPError, URLError
-from urllib.request import BaseHandler, Request, build_opener
+from urllib.request import BaseHandler, ProxyHandler, Request, build_opener
 from receipt_api import USER_AGENT, ScannerClient, ScannerConnectionError, ScannerHTTPError, ClientError, OCRRequired, NoRedirect, credentials, failure_report, main, run_jev_completeness
 
 
@@ -904,6 +904,7 @@ class LostConnectionTests(unittest.TestCase):
     OK = b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\": true}"
     LOST_RESPONSES = {
         "closed before responding": CONNECTION_LOST,
+        "garbled status line": b"NOT-HTTP\r\n\r\n",
         "sized body cut short": b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\"",
         "chunked body cut short": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n{\"ok\"",
     }
@@ -933,6 +934,7 @@ class LostConnectionTests(unittest.TestCase):
         client = ScannerClient({"origin": "https://scanner.example.test", "sites_token": "synthetic-sites",
                                 "processing_token": "rsc_" + "s" * 43})
         client.origin = f"http://127.0.0.1:{server.server_port}"
+        client.opener = build_opener(ProxyHandler({}), NoRedirect())
         return client, received
 
     def test_reads_recover_from_a_lost_or_truncated_response(self):

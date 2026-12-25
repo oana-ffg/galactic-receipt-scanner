@@ -3,7 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
-from http.client import BadStatusLine, IncompleteRead
+from http.client import BadStatusLine, HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -78,7 +78,7 @@ def scanner_error_detail(response):
         return ""
     try:
         body = json.loads(response.read(16384))
-    except (OSError, IncompleteRead, ValueError, UnicodeError):
+    except (OSError, HTTPException, ValueError, UnicodeError):
         return ""
     finally:
         response.close()
