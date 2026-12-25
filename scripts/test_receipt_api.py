@@ -5,13 +5,23 @@ import os
 import subprocess
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
+from http.client import HTTPResponse
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import Mock, patch, call
 from urllib.error import HTTPError, URLError
-from urllib.request import BaseHandler, Request, build_opener
-from urllib.response import addinfourl
+from urllib.request import BaseHandler, ProxyHandler, Request, build_opener
 from receipt_api import USER_AGENT, ScannerClient, ScannerConnectionError, ScannerHTTPError, ClientError, OCRRequired, NoRedirect, credentials, failure_report, main, run_jev_completeness
+
+
+def http_response(body):
+    """A real parsed response, as urllib returns it, without a network connection."""
+    raw = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+    response = HTTPResponse(Mock(makefile=Mock(return_value=io.BytesIO(raw))))
+    response.begin()
+    return response
 
 
 class ClientTests(unittest.TestCase):
@@ -29,7 +39,7 @@ class ClientTests(unittest.TestCase):
             self.assertNotIn("processing_session", secret)
             client = ScannerClient(value)
             with patch.object(client, "opener") as opener:
-                opener.open.return_value.__enter__.return_value.read.return_value = b"{}"
+                opener.open.return_value = http_response(b"{}")
                 client.request("/api/processing/access")
                 self.assertEqual(opener.open.call_args.args[0].get_header("X-processing-session"), session)
         with self.assertRaisesRegex(ClientError, "session must be a UUID"):
@@ -506,9 +516,7 @@ class ClientTests(unittest.TestCase):
 
             def https_open(self, req):
                 sent.append(req)
-                response = addinfourl(io.BytesIO(b"{}"), {}, req.full_url, 200)
-                response.msg = "OK"
-                return response
+                return http_response(b"{}")
 
         self.client.opener = build_opener(NoRedirect(), Capture())
         self.assertEqual(self.client.request("/api/issues"), b"{}")
@@ -519,7 +527,7 @@ class ClientTests(unittest.TestCase):
     def test_read_retries_transient_server_error_without_replaying_writes(self):
         error = lambda code: HTTPError(self.client.origin + "/api/captures", code,
                                        "synthetic gateway error", {}, io.BytesIO(b"private response"))
-        self.client.opener.open = Mock(side_effect=[error(500), error(503), io.BytesIO(b'{"ok":true}')])
+        self.client.opener.open = Mock(side_effect=[error(500), error(503), http_response(b'{"ok":true}')])
         with patch("receipt_api.time.sleep") as sleep:
             self.assertEqual(self.client.request("/api/captures"), b'{"ok":true}')
         self.assertEqual(self.client.opener.open.call_count, 3)
@@ -554,7 +562,7 @@ class ClientTests(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_read_connection_recovery_is_bounded(self):
-        self.client.opener.open = Mock(side_effect=[URLError("synthetic outage"), io.BytesIO(b"recovered")])
+        self.client.opener.open = Mock(side_effect=[URLError("synthetic outage"), http_response(b"recovered")])
         with patch("receipt_api.time.sleep") as sleep:
             self.assertEqual(self.client.request("/api/captures"), b"recovered")
         self.assertEqual(self.client.opener.open.call_count, 2)
@@ -887,6 +895,69 @@ class ClientTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "journal unavailable"):
                 self.client.pdf(self.id, directory, before_upload=Mock(side_effect=OSError("journal unavailable")))
             self.client.request.assert_not_called()
+
+
+class LostConnectionTests(unittest.TestCase):
+    """Uses a real local server: urllib raises several unrelated types for a lost response."""
+
+    CONNECTION_LOST = b""
+    OK = b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\": true}"
+    LOST_RESPONSES = {
+        "closed before responding": CONNECTION_LOST,
+        "garbled status line": b"NOT-HTTP\r\n\r\n",
+        "sized body cut short": b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\"",
+        "chunked body cut short": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n{\"ok\"",
+    }
+
+    def serve(self, *replies):
+        """Answer each request with the next raw reply, then close its connection."""
+        remaining, received = list(replies), []
+
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                received.append(self.command)
+                self.wfile.write(remaining.pop(0))
+                self.close_connection = True
+
+            do_GET = do_POST = reply
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        client = ScannerClient({"origin": "https://scanner.example.test", "sites_token": "synthetic-sites",
+                                "processing_token": "rsc_" + "s" * 43})
+        client.origin = f"http://127.0.0.1:{server.server_port}"
+        client.opener = build_opener(ProxyHandler({}), NoRedirect())
+        return client, received
+
+    def test_reads_recover_from_a_lost_or_truncated_response(self):
+        for name, lost in self.LOST_RESPONSES.items():
+            with self.subTest(name), patch("receipt_api.time.sleep"):
+                client, received = self.serve(lost, self.OK)
+                self.assertEqual(client.get("/api/captures"), {"ok": True})
+                self.assertEqual(received, ["GET", "GET"])
+
+    def test_a_lost_write_response_is_reported_as_unknown_and_never_replayed(self):
+        for name, lost in self.LOST_RESPONSES.items():
+            with self.subTest(name):
+                client, received = self.serve(lost, self.OK)
+                with self.assertRaises(ScannerConnectionError):
+                    client.request("/api/processing/claim", b"{}")
+                self.assertEqual(received, ["POST"])
+
+    def test_an_http_error_keeps_its_status_when_its_explanation_is_cut_short(self):
+        client, _ = self.serve(b"HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\n"
+                               b"Transfer-Encoding: chunked\r\n\r\nff\r\n{\"detail\"")
+        with self.assertRaises(ScannerHTTPError) as failure:
+            client.request("/api/processing/claim", b"{}")
+        self.assertEqual(failure.exception.status, 409)
 
 
 if __name__ == "__main__":
