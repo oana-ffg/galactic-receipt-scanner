@@ -117,7 +117,8 @@ The app uses a browser camera with OpenCV/MediaPipe checks, a Cloudflare Worker,
 metadata and private R2 storage, hosted behind ChatGPT Sites.
 
 For local development, follow the [local setup instructions](HOW_TO_SET_UP.md#development-and-updates)
-first. Node.js 22.13+ is required; Node 24 and installed Google Chrome are recommended.
+first; it lists the supported Node.js releases and the Python packages the tests need.
+Node 24 and installed Google Chrome are recommended.
 
 ```sh
 npm ci
