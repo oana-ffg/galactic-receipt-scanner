@@ -523,19 +523,20 @@ class ScannerClient:
         """Verify an original and reuse or run prepared PP OCR, returning references."""
         if self.ocr_backend is None or self.ocr_backend.engine != "PP-OCRv6":
             raise ClientError("Configure PP-OCRv6 before processing; Tesseract is not a fallback.")
+        if not UUID.fullmatch(capture_id):
+            raise ClientError("Invalid capture ID.")
         root = Path(directory)
+        meta = self.get("/api/captures/" + capture_id)
         # Callers that already inspected the pixels can share that cache. original()
         # still verifies fresh metadata, byte length and SHA-256 on every reuse.
-        original = self.original(capture_id, originals_directory if originals_directory is not None else root / "originals")
-        meta = self.get("/api/captures/" + capture_id)
+        original = self.original(capture_id, originals_directory if originals_directory is not None else root / "originals",
+                                 metadata=meta)
         artifact_directory(root)
-        scan_crop = self.source_region(original, root)
         layout = self.source_layout(original, root)
-        if crop is not AUTO_CROP and crop != scan_crop:
+        if crop is not AUTO_CROP and crop != layout["crop"]:
             raise ClientError("OCR crop must equal the saved scan crop.")
-        crop = scan_crop
         original["sourcePixels"] = layout["pixels"]
-        original["crop"] = crop
+        original["crop"] = layout["crop"]
         original["geometry"] = layout.get("rectification")
         if rotation not in (0, 90, 180, 270):
             raise ClientError("Invalid OCR rotation.")
