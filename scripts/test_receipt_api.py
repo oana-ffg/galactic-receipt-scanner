@@ -904,7 +904,7 @@ class LostConnectionTests(unittest.TestCase):
     OK = b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\": true}"
     LOST_RESPONSES = {
         "closed before responding": CONNECTION_LOST,
-        "garbled status line": b"NOT-HTTP\r\n\r\n",
+        "garbled status line": b"private proxy response\r\n\r\n",
         "sized body cut short": b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\"",
         "chunked body cut short": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n{\"ok\"",
     }
@@ -948,8 +948,9 @@ class LostConnectionTests(unittest.TestCase):
         for name, lost in self.LOST_RESPONSES.items():
             with self.subTest(name):
                 client, received = self.serve(lost, self.OK)
-                with self.assertRaises(ScannerConnectionError):
+                with self.assertRaises(ScannerConnectionError) as failure:
                     client.request("/api/processing/claim", b"{}")
+                self.assertNotIn("private proxy response", str(failure.exception))
                 self.assertEqual(received, ["POST"])
 
     def test_an_http_error_keeps_its_status_when_its_explanation_is_cut_short(self):

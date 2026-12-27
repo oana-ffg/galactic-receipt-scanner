@@ -379,7 +379,10 @@ class ScannerClient:
                 if data is None and attempt < attempts - 1:
                     time.sleep(0.25 * (2 ** attempt))
                     continue
-                reason = diagnostic_text(str(exc.reason if isinstance(exc, URLError) else exc) or type(exc).__name__, 200)
+                cause = exc.reason if isinstance(exc, URLError) else exc
+                # BadStatusLine includes the untrusted first line of the response.
+                reason = type(cause).__name__ if isinstance(cause, BadStatusLine) else diagnostic_text(str(cause), 200)
+                reason = reason or type(exc).__name__
                 raise ScannerConnectionError(f"Scanner connection failed; check connectivity and retry ({reason}).") from None
 
     def get(self, path):
