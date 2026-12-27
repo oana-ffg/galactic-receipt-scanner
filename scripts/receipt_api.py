@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -77,7 +78,7 @@ def scanner_error_detail(response):
         return ""
     try:
         body = json.loads(response.read(16384))
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, HTTPException, ValueError, UnicodeError):
         return ""
     finally:
         response.close()
@@ -357,6 +358,8 @@ class ScannerClient:
                     body = response.read(LIMIT + 1)
                     if len(body) > LIMIT:
                         raise ClientError("Response exceeds the client size limit.")
+                    if response.length:  # A bounded read does not report a body that ended early.
+                        raise IncompleteRead(body, response.length)
                     return body
             except HTTPError as exc:
                 if data is None and exc.code in {500, 502, 503, 504} and attempt < attempts - 1:
@@ -370,12 +373,17 @@ class ScannerClient:
                 raise ScannerHTTPError(exc.code, f"Scanner returned HTTP {exc.code}{reference}"
                                   + (f": {detail}" if detail else "")
                                   + "; 401/403 means access denied, 409 requires rereading the current revision.") from None
-            except (URLError, TimeoutError) as exc:
+            except (OSError, HTTPException) as exc:
+                # urllib wraps only failures to send in URLError. A connection lost while
+                # waiting for or reading the response arrives as one of the other types.
                 if data is None and attempt < attempts - 1:
                     time.sleep(0.25 * (2 ** attempt))
                     continue
-                reason = diagnostic_text(str(exc.reason if isinstance(exc, URLError) else exc) or type(exc).__name__, 200)
-                raise ScannerConnectionError(f"Scanner connection failed; check connectivity and retry ({reason}).") from None
+                cause = exc.reason if isinstance(exc, URLError) else exc
+                # HTTP parser exceptions can include raw response text.
+                reason = type(cause).__name__ if isinstance(cause, HTTPException) else diagnostic_text(str(cause), 200)
+                advice = "check connectivity and retry" if data is None else "verify the write outcome before retrying"
+                raise ScannerConnectionError(f"Scanner connection failed; {advice} ({reason or type(exc).__name__}).") from None
 
     def get(self, path):
         try:
