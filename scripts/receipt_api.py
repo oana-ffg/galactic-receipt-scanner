@@ -3,7 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
-from http.client import BadStatusLine, HTTPException, IncompleteRead
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -373,17 +373,17 @@ class ScannerClient:
                 raise ScannerHTTPError(exc.code, f"Scanner returned HTTP {exc.code}{reference}"
                                   + (f": {detail}" if detail else "")
                                   + "; 401/403 means access denied, 409 requires rereading the current revision.") from None
-            except (OSError, BadStatusLine, IncompleteRead) as exc:
+            except (OSError, HTTPException) as exc:
                 # urllib wraps only failures to send in URLError. A connection lost while
                 # waiting for or reading the response arrives as one of the other types.
                 if data is None and attempt < attempts - 1:
                     time.sleep(0.25 * (2 ** attempt))
                     continue
                 cause = exc.reason if isinstance(exc, URLError) else exc
-                # BadStatusLine includes the untrusted first line of the response.
-                reason = type(cause).__name__ if isinstance(cause, BadStatusLine) else diagnostic_text(str(cause), 200)
-                reason = reason or type(exc).__name__
-                raise ScannerConnectionError(f"Scanner connection failed; check connectivity and retry ({reason}).") from None
+                # HTTP parser exceptions can include raw response text.
+                reason = type(cause).__name__ if isinstance(cause, HTTPException) else diagnostic_text(str(cause), 200)
+                advice = "check connectivity and retry" if data is None else "verify the write outcome before retrying"
+                raise ScannerConnectionError(f"Scanner connection failed; {advice} ({reason or type(exc).__name__}).") from None
 
     def get(self, path):
         try:

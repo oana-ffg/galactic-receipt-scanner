@@ -904,7 +904,10 @@ class LostConnectionTests(unittest.TestCase):
     OK = b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\": true}"
     LOST_RESPONSES = {
         "closed before responding": CONNECTION_LOST,
-        "garbled status line": b"private proxy response\r\n\r\n",
+        "garbled status line": b"private-proxy-response\r\n\r\n",
+        "unsupported protocol": b"HTTP/2.0-private-proxy-response 200 OK\r\n\r\n",
+        "oversized status line": b"x" * 65537 + b"\r\n\r\n",
+        "too many headers": b"HTTP/1.1 200 OK\r\n" + b"X-Test: a\r\n" * 101 + b"\r\n",
         "sized body cut short": b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"ok\"",
         "chunked body cut short": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n{\"ok\"",
     }
@@ -944,13 +947,22 @@ class LostConnectionTests(unittest.TestCase):
                 self.assertEqual(client.get("/api/captures"), {"ok": True})
                 self.assertEqual(received, ["GET", "GET"])
 
+    def test_exhausted_reads_report_the_failure_without_response_text(self):
+        for name, lost in self.LOST_RESPONSES.items():
+            with self.subTest(name), patch("receipt_api.time.sleep"):
+                client, received = self.serve(lost, lost, lost)
+                with self.assertRaises(ScannerConnectionError) as failure:
+                    client.get("/api/captures")
+                self.assertNotIn("private-proxy-response", str(failure.exception))
+                self.assertEqual(received, ["GET"] * 3)
+
     def test_a_lost_write_response_is_reported_as_unknown_and_never_replayed(self):
         for name, lost in self.LOST_RESPONSES.items():
             with self.subTest(name):
                 client, received = self.serve(lost, self.OK)
                 with self.assertRaises(ScannerConnectionError) as failure:
                     client.request("/api/processing/claim", b"{}")
-                self.assertNotIn("private proxy response", str(failure.exception))
+                self.assertNotIn("private-proxy-response", str(failure.exception))
                 self.assertEqual(received, ["POST"])
 
     def test_an_http_error_keeps_its_status_when_its_explanation_is_cut_short(self):
