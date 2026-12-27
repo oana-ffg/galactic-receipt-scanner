@@ -40,9 +40,15 @@ Give ChatGPT Work or Codex the public repository URL and ask:
    environment files or deployment metadata. The backend pins Jev `jev-1.13.0`. Missing
    Jev configuration never blocks capture or PP upload, but leaves retryable Jev jobs and
    keeps those documents out of Luna's queue.
-7. Install Node.js 22.13+ (24 recommended), then run:
+7. Install Node.js 24.22.1+ within version 24 (recommended), 22.23.4+ within 22, or
+   26.12.1+ within 26. Install Python 3 for the script tests. Give them an environment
+   made with `--copies`: like production, the PP-OCR tests refuse a symlinked interpreter.
+   Then run:
 
    ```sh
+   python3 -m venv --copies .local/test-venv
+   . .local/test-venv/bin/activate
+   python3 -m pip install -r scripts/requirements-test.txt
    npm ci
    npm run build
    npm test

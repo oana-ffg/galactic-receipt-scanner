@@ -116,8 +116,11 @@ to report a bug. GitHub issues are public — never post receipts, financial det
 The app uses a browser camera with OpenCV/MediaPipe checks, a Cloudflare Worker, D1
 metadata and private R2 storage, hosted behind ChatGPT Sites.
 
-For local development, follow the [local setup instructions](HOW_TO_SET_UP.md#development-and-updates)
-first. Node.js 22.13+ is required; Node 24 and installed Google Chrome are recommended.
+For local development, first follow step 7 of the
+[installation instructions](HOW_TO_SET_UP.md#installation-contract-for-the-agent) for the
+supported Node.js releases and the Python packages the tests need, then
+[development and updates](HOW_TO_SET_UP.md#development-and-updates). Node 24 and installed
+Google Chrome are recommended.
 
 ```sh
 npm ci
