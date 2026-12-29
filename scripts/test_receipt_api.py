@@ -155,6 +155,23 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(self.client.request.call_count, 2)
         sleep.assert_called_once_with(1)
 
+    def test_completeness_retries_a_lost_connection_but_not_forever(self):
+        document = {"id": self.id, "kind": "receipt", "jevRole": "purchase_document",
+                    "completenessAudit": None}
+        self.client.get = Mock(return_value={"documents": [document], "next": None})
+        lost = ScannerConnectionError("Scanner connection failed; verify the write outcome before retrying (timed out).")
+        assessed = json.dumps({"assessed": True, "result": "yes", "confidence": 0.9}).encode()
+        self.client.request = Mock(side_effect=[lost, lost, assessed])
+        sleep = Mock()
+        result = run_jev_completeness(self.client, sleep=sleep)
+        self.assertEqual(result["counts"]["yes"], 1)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(1,), (2,)])
+
+        self.client.request = Mock(side_effect=lost)
+        with self.assertRaises(ScannerConnectionError):
+            run_jev_completeness(self.client, sleep=Mock())
+        self.assertEqual(self.client.request.call_count, 3)
+
     def test_completeness_skips_explicit_non_receipt_kind(self):
         document = {"id": self.id, "kind": "payment-slip", "jevRole": "purchase_document",
                     "completenessAudit": None}

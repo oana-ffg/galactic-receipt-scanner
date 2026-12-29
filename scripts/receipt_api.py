@@ -747,7 +747,11 @@ def run_jev_completeness(client, *, sleep=time.sleep, emit=None):
                 except ScannerHTTPError as error:
                     if error.status != 503 or attempt == 2:
                         raise
-                    sleep(2 ** attempt)
+                except ScannerConnectionError:
+                    # Safe to repeat: the server stores one assessment per input and returns the stored one.
+                    if attempt == 2:
+                        raise
+                sleep(2 ** attempt)
             if not result.get("assessed"):
                 if result.get("result") == "not_ready":
                     counts["not_ready"] += 1
